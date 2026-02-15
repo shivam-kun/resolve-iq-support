@@ -1,0 +1,128 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// User model - Authentication and role-based access control
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String?
+  role      UserRole @default(CUSTOMER)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  assignedTickets Ticket[] @relation("AssignedAgent")
+  createdTickets  Ticket[] @relation("TicketCreator")
+  messages        Message[]
+
+  @@index([email])
+  @@index([role])
+}
+
+enum UserRole {
+  ADMIN
+  AGENT
+  CUSTOMER
+}
+
+// Ticket model - Core support ticket entity with AI metadata
+model Ticket {
+  id               String        @id @default(cuid())
+  title            String
+  description      String        @db.Text
+  status           TicketStatus  @default(OPEN)
+  priority         TicketPriority @default(MEDIUM)
+  
+  // AI-powered fields
+  sentimentScore   Float?        // -1.0 to 1.0 (negative to positive)
+  confidenceScore  Float?        // 0.0 to 1.0 (AI confidence in auto-response)
+  suggestedAction  String?       // AUTO_REPLY | HUMAN_HANDOFF | ESCALATE
+  
+  // Relations
+  createdById      String
+  createdBy        User          @relation("TicketCreator", fields: [createdById], references: [id])
+  
+  assignedToId     String?
+  assignedTo       User?         @relation("AssignedAgent", fields: [assignedToId], references: [id])
+  
+  messages         Message[]
+  
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  @@index([status])
+  @@index([priority])
+  @@index([createdById])
+  @@index([assignedToId])
+  @@index([createdAt])
+}
+
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  WAITING_ON_CUSTOMER
+  RESOLVED
+  CLOSED
+}
+
+enum TicketPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+// Message model - Conversation threads within tickets
+model Message {
+  id         String      @id @default(cuid())
+  content    String      @db.Text
+  senderType SenderType
+  
+  // Relations
+  ticketId   String
+  ticket     Ticket      @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  
+  userId     String?
+  user       User?       @relation(fields: [userId], references: [id])
+  
+  createdAt  DateTime    @default(now())
+
+  @@index([ticketId])
+  @@index([createdAt])
+}
+
+enum SenderType {
+  USER
+  AI
+  AGENT
+}
+
+// KnowledgeBase model - RAG-ready structure for AI context
+model KnowledgeBase {
+  id              String   @id @default(cuid())
+  title           String
+  content         String   @db.Text
+  category        String?
+  
+  // Vector embedding for semantic search (RAG)
+  // Note: For PostgreSQL with pgvector extension, you would use:
+  // embeddingVector Unsupported("vector(1536)")?
+  // For now, storing as JSON until pgvector is configured
+  embeddingVector Json?
+  
+  isPublished     Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([category])
+  @@index([isPublished])
+}
